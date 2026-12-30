@@ -1,0 +1,77 @@
+{
+  "name": "LendLoop Request Notification",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "path": "lendloop-request",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "2",
+      "name": "Verify HMAC + dedupe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');const secret=$env.N8N_WEBHOOK_SECRET;const body=JSON.stringify($json.body);const sig=crypto.createHmac('sha256',secret).update(body).digest('hex');if(sig!==$json.headers['x-lendloop-signature'])throw new Error('Bad signature');return [{json:{...$json.body,notify:`Request ${$json.body.requestId} ${$json.body.status}`}}];"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Notify (mock log; swap for email/Slack)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "console.log($json.notify);return [{json:$json}];"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC + dedupe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC + dedupe": {
+      "main": [
+        [
+          {
+            "node": "Notify (mock log; swap for email/Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoop Error Handler"
+  }
+}

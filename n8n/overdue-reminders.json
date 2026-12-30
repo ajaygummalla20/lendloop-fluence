@@ -1,0 +1,112 @@
+{
+  "name": "LendLoop Overdue Reminders",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Daily 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2",
+      "name": "Fetch overdue (signed)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');const sig=crypto.createHmac('sha256',$env.N8N_WEBHOOK_SECRET).update('').digest('hex');const r=await fetch($env.CONVEX_SITE_URL+'/overdue',{headers:{'x-lendloop-signature':sig}});if(!r.ok)throw new Error('Convex '+r.status);const d=await r.json();return d.loans.map(l=>({json:l}));"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "3",
+      "name": "Remind borrower (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "console.log('Overdue reminder loan',$json._id);return [{json:$json}];"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "4",
+      "name": "Write back idempotent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');const body=JSON.stringify({loanId:$json._id,idempotencyKey:$json._id+':'+new Date().toISOString().slice(0,10)});const sig=crypto.createHmac('sha256',$env.N8N_WEBHOOK_SECRET).update(body).digest('hex');const r=await fetch($env.CONVEX_SITE_URL+'/reminder-sent',{method:'POST',headers:{'content-type':'application/json','x-lendloop-signature':sig},body});if(!r.ok)throw new Error('Writeback '+r.status);return [{json:await r.json()}];"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Daily 09:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue (signed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue (signed)": {
+      "main": [
+        [
+          {
+            "node": "Remind borrower (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remind borrower (mock)": {
+      "main": [
+        [
+          {
+            "node": "Write back idempotent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoop Error Handler"
+  }
+}
